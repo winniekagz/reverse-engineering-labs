@@ -1,0 +1,606 @@
+import { t as __esmMin } from "./rolldown-runtime-BYLsi1D2.js";
+import { r as init_strictUtf8, t as decodeStrictUtf8 } from "./strictUtf8-CYVZzjKn.js";
+import { a as init_machoCpuIdentity, s as machoArchitectureName } from "./machoCpuIdentity--Ghq8wHE.js";
+import { D as hasMachoMagic, E as findOverlappingFatSlices, H as MAX_JVM_CLASS_IDENTITY_BYTES, I as readFatJvmIdentityLimitIssue, L as readFatSliceDeclarations, M as machoFailure, N as readFatContainerHeader, O as init_machoContainer, T as fatSliceOverlapReason, U as hasJvmClassHeader, V as validateFatSliceIdentity, W as init_jvmClassFile, a as init_machoLoadCommands, b as init_machoLoadCommandCodes, c as machoWordReader, f as readMachoHeaderDeclarations, j as inspectFatSliceRange, n as MachoLoadCommandCursor, o as machoCommandTableIssue, p as readMachoLinkeditDataCommand, t as MAX_LOAD_COMMAND_BYTES, u as readMachoCommandStringBytes, v as LC, w as classifyFatContainerIdentity, z as readMachoHeaderPrefixFacts } from "./machoLoadCommands-DQc-zdWP.js";
+import { a as machoDependencyCommand, d as init_machoSegmentHeader, i as init_machoDylibCommand, m as readMachoSegmentHeader, n as init_machoPlatform, r as legacyMachoPlatform, s as readMachoDylibCommandFacts, t as classifyMachoVersionMinCommand } from "./machoPlatform-AtC9ZOQA.js";
+
+// dist/domain/apple/machoLoadCommandReader.js
+var MAX_LAZY_INFO_DEPENDENCIES, MAX_LAZY_INFO_SYMBOL_REFERENCES, CPU_TYPE_ARM64, LAZY_INFO_HEADER_BYTES, LAZY_INFO_MAY_BE_MISSING, LAZY_INFO_MIN_VM_OFFSET, DYLIB_USE_WEAK_LINK, DYLIB_USE_REEXPORT, DYLIB_USE_UPWARD, DYLIB_USE_DELAYED_INIT, MachoReadError, readMachoContainer, readSliceMagic, readMachoImage, rangeValidSlices, readAppleHiddenArm64Row, readHiddenSlice, readFatSlices, readSliceCommandTable, failed, frameLoadCommands, readSlice, maximumVmOffset, SEGMENT_NAME_DECODER, readSegmentSpan, containedPayload, appendDependencies, decodeCommand, decodeLazyLoadDylibInfoCommand, readLazyPayloadBytes, readLazyLoadDylibInfo, decodeLazyLoadDylibInfoPayload, chargeLazyString, payloadString, decodeDependency, commandString, throwCommandStringIssue, decodeCommandString, readExact, fileTypeName, version;
+function init_machoLoadCommandReader() {
+	return (init_machoLoadCommandReader = __esmMin((() => {
+		init_machoLoadCommandCodes();
+		init_machoDylibCommand();
+		init_machoSegmentHeader();
+		init_machoLoadCommands();
+		init_jvmClassFile();
+		init_machoCpuIdentity();
+		init_machoPlatform();
+		init_machoContainer();
+		init_strictUtf8();
+		MAX_LAZY_INFO_DEPENDENCIES = 1024;
+		MAX_LAZY_INFO_SYMBOL_REFERENCES = 64 * 1024;
+		CPU_TYPE_ARM64 = 16777228;
+		LAZY_INFO_HEADER_BYTES = 24;
+		LAZY_INFO_MAY_BE_MISSING = 1;
+		LAZY_INFO_MIN_VM_OFFSET = 16384n;
+		DYLIB_USE_WEAK_LINK = 1;
+		DYLIB_USE_REEXPORT = 2;
+		DYLIB_USE_UPWARD = 4;
+		DYLIB_USE_DELAYED_INIT = 8;
+		MachoReadError = class extends Error {
+			failure;
+			constructor(failure) {
+				super(failure.detail);
+				this.failure = failure;
+				this.name = "MachoReadError";
+			}
+		};
+		readMachoContainer = async (readAt, size) => {
+			const head = await readAt(0, Math.min(size, 8));
+			if (head.byteLength < 8) return hasMachoMagic(head) ? {
+				kind: "issue",
+				failure: size >= 8 ? machoFailure.changed("Mach-O header read came up short of the measured file") : machoFailure.truncated("Mach-O header is truncated", { extent: {
+					availableBytes: size,
+					requiredBytes: 8
+				} })
+			} : { kind: "not-mach-o" };
+			const mayBeJvmClass = hasJvmClassHeader(head);
+			let header;
+			if (mayBeJvmClass && size <= 16777216) {
+				const complete = await readAt(0, size);
+				header = complete.byteLength === size ? readFatContainerHeader(complete, size) : readFatContainerHeader(head, size);
+			} else header = readFatContainerHeader(head, size);
+			if (header.state !== "not-fat") {
+				if (header.state === "needs-data") {
+					const { requiredBytes } = header;
+					const table = await readAt(0, requiredBytes);
+					if (table.byteLength < requiredBytes) return {
+						kind: "issue",
+						failure: machoFailure.changed("FAT table read came up short of the measured file")
+					};
+					header = readFatContainerHeader(table, size);
+				}
+				if (header.state === "not-fat") return { kind: "not-mach-o" };
+				if (header.state === "truncated") return {
+					kind: "issue",
+					failure: machoFailure.truncated(header.reason, { extent: header.extent })
+				};
+				if (header.state === "needs-data") return {
+					kind: "issue",
+					failure: machoFailure.changed("FAT header changed between reads of the measured file")
+				};
+				if (header.state === "malformed") return {
+					kind: "issue",
+					failure: machoFailure.malformed(header.reason)
+				};
+				let identity = classifyFatContainerIdentity(header, () => undefined);
+				if (identity.state === "needs-slice-header") {
+					const sliceHeaders = new Map();
+					for (const offset of identity.offsets) sliceHeaders.set(offset, await readSliceMagic(readAt, offset));
+					identity = classifyFatContainerIdentity(header, (offset) => sliceHeaders.get(offset));
+				}
+				if (identity.state === "not-mach-o") return { kind: "not-mach-o" };
+				if (identity.state === "needs-slice-header") return {
+					kind: "issue",
+					failure: machoFailure.changed("FAT slice header read came up short of the measured file")
+				};
+				if (mayBeJvmClass && size > 16777216) {
+					const limitIssue = await readFatJvmIdentityLimitIssue(header, identity, readAt);
+					if (limitIssue !== null) return {
+						kind: "issue",
+						failure: machoFailure.unsupported(limitIssue)
+					};
+				}
+				const overlap = findOverlappingFatSlices(rangeValidSlices(header));
+				if (overlap !== null) return {
+					kind: "issue",
+					failure: machoFailure.malformed(fatSliceOverlapReason(overlap))
+				};
+				return {
+					kind: "fat",
+					header,
+					hidden: await readAppleHiddenArm64Row(readAt, size, header)
+				};
+			}
+			const thin = readMachoHeaderPrefixFacts(head).format;
+			if (thin?.littleEndian === true) return {
+				kind: "thin",
+				size
+			};
+			if (thin !== null) return {
+				kind: "issue",
+				failure: machoFailure.unsupported("big-endian Mach-O images are not supported")
+			};
+			return { kind: "not-mach-o" };
+		};
+		readSliceMagic = async (readAt, offset) => {
+			const bytes = await readAt(offset, 4);
+			return readMachoHeaderPrefixFacts(bytes).magic;
+		};
+		readMachoImage = async (readAt, size) => {
+			try {
+				const container = await readMachoContainer(readAt, size);
+				if (container.kind === "not-mach-o") return { status: "not-mach-o" };
+				if (container.kind === "issue") return {
+					status: "failed",
+					failure: container.failure
+				};
+				if (container.kind === "thin") return {
+					status: "parsed",
+					slices: [await readSlice(readAt, 0, size)]
+				};
+				const { header } = container;
+				const rangeIssue = header.rangeIssues.find((issue) => issue !== null);
+				if (rangeIssue !== undefined) return {
+					status: "failed",
+					failure: rangeIssue
+				};
+				const hiddenSlice = await readHiddenSlice(readAt, container.hidden);
+				return {
+					status: "parsed",
+					slices: await readFatSlices(readAt, header.slices),
+					...hiddenSlice === null ? {} : { hiddenSlices: [hiddenSlice] }
+				};
+			} catch (cause) {
+				if (cause instanceof MachoReadError) return {
+					status: "failed",
+					failure: cause.failure
+				};
+				throw cause;
+			}
+		};
+		rangeValidSlices = (header) => header.slices.filter((_, index) => header.rangeIssues[index] === null);
+		readAppleHiddenArm64Row = async (readAt, fileSize, header) => {
+			if (header.wide) return null;
+			const firstOffset = Math.min(...header.slices.map(({ offset }) => offset));
+			const end = header.tableEnd + 20;
+			if (end > fileSize || end > firstOffset) return null;
+			const bytes = await readAt(header.tableEnd, 20);
+			if (bytes.byteLength < 20) return {
+				status: "failed",
+				failure: machoFailure.changed("Hidden ARM64 FAT row read came up short of the measured file")
+			};
+			const row = readFatSliceDeclarations(bytes, {
+				count: 1,
+				wide: false,
+				littleEndian: header.littleEndian
+			});
+			if (row.status !== "parsed") return {
+				status: "failed",
+				failure: machoFailure.malformed(row.reason)
+			};
+			const declaration = {
+				...row.slices[0],
+				index: header.count
+			};
+			if (declaration.cpuType !== CPU_TYPE_ARM64) return null;
+			const overlap = findOverlappingFatSlices([...rangeValidSlices(header), declaration]);
+			return {
+				status: "declared",
+				declaration,
+				rangeIssue: overlap === null ? inspectFatSliceRange(declaration, fileSize, end) : machoFailure.malformed(fatSliceOverlapReason(overlap))
+			};
+		};
+		readHiddenSlice = async (readAt, row) => {
+			if (row === null) return null;
+			if (row.status !== "declared") throw new MachoReadError(row.failure);
+			const { declaration, rangeIssue } = row;
+			if (rangeIssue !== null) throw new MachoReadError(rangeIssue);
+			const slice = await readSlice(readAt, declaration.offset, declaration.size, {
+				fatCpuType: declaration.cpuType,
+				fatCpuSubtype: declaration.cpuSubtype,
+				alignmentExponent: declaration.alignmentExponent
+			});
+			const identityIssue = validateFatSliceIdentity(declaration, {
+				cpuType: slice.cpu_type,
+				cpuSubtype: slice.cpu_subtype
+			});
+			if (identityIssue !== null) throw new MachoReadError(machoFailure.malformed(identityIssue));
+			return {
+				...slice,
+				hidden: true
+			};
+		};
+		readFatSlices = async (readAt, declarations) => {
+			const slices = [];
+			let unsupported;
+			for (const declaration of declarations) {
+				const { offset, size: length, cpuType, cpuSubtype } = declaration;
+				let slice;
+				try {
+					slice = await readSlice(readAt, offset, length, {
+						fatCpuType: cpuType,
+						fatCpuSubtype: cpuSubtype,
+						alignmentExponent: declaration.alignmentExponent
+					});
+				} catch (cause) {
+					if (!(cause instanceof MachoReadError) || cause.failure.kind !== "unsupported") throw cause;
+					unsupported ??= cause.failure;
+					continue;
+				}
+				const identityIssue = validateFatSliceIdentity(declaration, {
+					cpuType: slice.cpu_type,
+					cpuSubtype: slice.cpu_subtype
+				});
+				if (identityIssue !== null) throw new MachoReadError(machoFailure.malformed(identityIssue));
+				slices.push(slice);
+			}
+			if (unsupported !== undefined) throw new MachoReadError(unsupported);
+			return slices;
+		};
+		readSliceCommandTable = async (readAt, base, length) => {
+			if (length < 28) return failed(machoFailure.truncated("Mach-O header is truncated", {
+				offset: base,
+				extent: {
+					availableBytes: length,
+					requiredBytes: 28
+				}
+			}), null);
+			const headerBytes = await readAt(base, 28);
+			if (headerBytes.byteLength < 28) return failed(machoFailure.changed("Mach-O header read came up short of the measured slice", { offset: base }), null);
+			const parsed = readMachoHeaderDeclarations(headerBytes, length);
+			if (!parsed.ok) return failed(machoFailure.truncated("Mach-O header is truncated", { offset: base }), null);
+			if (parsed.value === null) return failed(machoFailure.malformed(`slice at offset ${base} has no Mach-O header`, { offset: base }), null);
+			if (!parsed.value.littleEndian) return failed(machoFailure.unsupported("big-endian Mach-O slices are not supported", { offset: base }), null);
+			const { wide, headerSize, commandCount, commandBytes, fileType, flags, identity } = parsed.value;
+			const header = {
+				wide,
+				headerSize,
+				cpuType: identity.cpuType,
+				cpuSubtype: identity.cpuSubtype,
+				fileType,
+				flags,
+				commandCount,
+				commandBytes
+			};
+			const issue = machoCommandTableIssue(parsed.value, length);
+			if (issue !== null) return failed(machoFailure.malformed(issue.kind === "extent" ? "load commands extend beyond the Mach-O slice" : issue.message, {
+				offset: base,
+				field: "load_commands"
+			}), header);
+			if (header.commandBytes > 16777216) return failed(machoFailure.unsupported(`load commands occupy ${header.commandBytes} bytes, above the ${MAX_LOAD_COMMAND_BYTES}-byte limit`, {
+				offset: base,
+				field: "load_commands"
+			}), header);
+			const bytes = await readAt(base + header.headerSize, header.commandBytes);
+			if (bytes.byteLength < header.commandBytes) return failed(machoFailure.changed("load commands read came up short of the measured slice", {
+				offset: base,
+				field: "load_commands"
+			}), header);
+			return {
+				status: "read",
+				header,
+				bytes
+			};
+		};
+		failed = (failure, header) => ({
+			status: "failed",
+			failure,
+			header
+		});
+		frameLoadCommands = ({ header, bytes }, visit) => {
+			const cursor = new MachoLoadCommandCursor({
+				wide: header.wide,
+				littleEndian: true,
+				commandCount: header.commandCount,
+				commandBytes: bytes.byteLength
+			});
+			while (cursor.nextOffset !== null) {
+				const frame = cursor.read(bytes.subarray(cursor.nextOffset, cursor.nextOffset + 8));
+				if (!frame.ok) return {
+					status: "failed",
+					failure: machoFailure.malformed(frame.error)
+				};
+				const { index, command, offset, size } = frame.value;
+				visit({
+					index,
+					command,
+					offset,
+					body: bytes.subarray(offset, offset + size)
+				});
+			}
+			const complete = cursor.finish();
+			if (!complete.ok) return {
+				status: "failed",
+				failure: machoFailure.malformed(complete.error)
+			};
+			return { status: "framed" };
+		};
+		readSlice = async (readAt, base, length, fat = null) => {
+			const table = await readSliceCommandTable(readAt, base, length);
+			if (table.status !== "read") throw new MachoReadError(table.failure);
+			const { header } = table;
+			const slice = {
+				architecture: machoArchitectureName(header.cpuType, header.cpuSubtype),
+				slice_offset: base,
+				slice_size: length,
+				cpu_type: header.cpuType,
+				cpu_subtype: header.cpuSubtype,
+				fat_cpu_type: fat?.fatCpuType ?? null,
+				fat_cpu_subtype: fat?.fatCpuSubtype ?? null,
+				fat_alignment_exponent: fat?.alignmentExponent ?? null,
+				file_type: fileTypeName(header.fileType),
+				file_type_code: header.fileType,
+				platform: null,
+				platforms: [],
+				install_name: null,
+				dependencies: [],
+				rpaths: [],
+				dyld_environment: [],
+				code_signature_present: false
+			};
+			const dependencies = [];
+			const segments = [];
+			let lazyInfoCount = 0;
+			const framed = frameLoadCommands(table, ({ command, body, index, offset }) => {
+				if (command === LC.SEGMENT || command === LC.SEGMENT_64) segments.push({
+					index,
+					command,
+					offset,
+					size: body.byteLength
+				});
+				if (command === LC.LAZY_LOAD_DYLIB_INFO) {
+					lazyInfoCount += 1;
+					if (lazyInfoCount > MAX_LAZY_INFO_DEPENDENCIES) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO commands exceed the ${MAX_LAZY_INFO_DEPENDENCIES}-dependency limit`));
+				}
+				const decoded = decodeCommand(command, body, index, slice);
+				if (decoded !== undefined) dependencies.push(decoded);
+			});
+			if (framed.status !== "framed") throw new MachoReadError(framed.failure);
+			const maxVmOffset = lazyInfoCount === 0 ? LAZY_INFO_MIN_VM_OFFSET : maximumVmOffset(table.bytes, segments);
+			await appendDependencies(slice, dependencies, readAt, base, length, maxVmOffset);
+			const distinctPlatforms = [...new Set(slice.platforms)];
+			slice.platform = distinctPlatforms.length === 1 ? distinctPlatforms[0] ?? null : null;
+			return slice;
+		};
+		maximumVmOffset = (commands, segments) => {
+			let textVmAddr;
+			let lastEnd = 0n;
+			for (const { command, offset, size, index } of segments) {
+				const segment = readSegmentSpan(commands.subarray(offset, offset + size), command === LC.SEGMENT_64);
+				if (segment === undefined) throw new MachoReadError(machoFailure.malformed(`load command ${index} is too short to establish the slice VM range for LC_LAZY_LOAD_DYLIB_INFO`));
+				if (segment.name === "__TEXT") textVmAddr ??= segment.vmaddr;
+				if (segment.name === "__LINKEDIT") continue;
+				const end = segment.vmaddr + segment.vmsize;
+				if (end > lastEnd) lastEnd = end;
+			}
+			const max = lastEnd - (textVmAddr ?? 0n);
+			return max > LAZY_INFO_MIN_VM_OFFSET ? max : LAZY_INFO_MIN_VM_OFFSET;
+		};
+		SEGMENT_NAME_DECODER = new TextDecoder("utf-8", {
+			fatal: false,
+			ignoreBOM: true
+		});
+		readSegmentSpan = (body, wide) => {
+			const parsed = readMachoSegmentHeader(body, wide, true);
+			if (!parsed.ok) return undefined;
+			const { nameBytes, address: vmaddr, memorySize: vmsize } = parsed.value;
+			const end = nameBytes.indexOf(0);
+			return {
+				name: SEGMENT_NAME_DECODER.decode(end < 0 ? nameBytes : nameBytes.subarray(0, end)),
+				vmaddr,
+				vmsize
+			};
+		};
+		containedPayload = (reads, fileOffset, size) => {
+			for (const read of reads) {
+				const start = fileOffset - read.fileOffset;
+				if (start >= 0 && Number.isSafeInteger(start) && start + size <= read.bytes.byteLength) return read.bytes.subarray(start, start + size);
+			}
+			return undefined;
+		};
+		appendDependencies = async (slice, dependencies, readAt, base, length, maxVmOffset) => {
+			const work = {
+				dependencies: new Map(),
+				reads: [],
+				strings: new Map(),
+				payloadBytes: 0,
+				stringBytes: 0,
+				symbolReferences: 0
+			};
+			for (const dependency of dependencies) {
+				if (dependency.kind === "parsed") {
+					slice.dependencies.push(dependency.value);
+					continue;
+				}
+				const key = `${dependency.dataOffset}:${dependency.dataSize}`;
+				const cached = work.dependencies.get(key);
+				if (cached !== undefined) {
+					slice.dependencies.push(cached);
+					continue;
+				}
+				const value = await readLazyLoadDylibInfo(readAt, base, length, dependency, maxVmOffset, work);
+				work.dependencies.set(key, value);
+				slice.dependencies.push(value);
+			}
+		};
+		decodeCommand = (command, body, index, slice) => {
+			if (command === LC.ID_DYLIB) {
+				slice.install_name = commandString(body, 24, index);
+				return;
+			}
+			if (command === LC.RPATH) {
+				slice.rpaths.push(commandString(body, 12, index));
+				return;
+			}
+			if (command === LC.DYLD_ENVIRONMENT) {
+				slice.dyld_environment.push(commandString(body, 12, index));
+				return;
+			}
+			if (command === LC.CODE_SIGNATURE) {
+				if (readMachoLinkeditDataCommand(LC.CODE_SIGNATURE, body, true) === null) throw new MachoReadError(machoFailure.malformed(`load command ${index} is too short for LC_CODE_SIGNATURE`));
+				slice.code_signature_present = true;
+				return;
+			}
+			if (command === LC.BUILD_VERSION) {
+				if (body.byteLength < 24) throw new MachoReadError(machoFailure.malformed(`load command ${index} is too short for LC_BUILD_VERSION`));
+				const reader = machoWordReader(body, true);
+				const toolCount = reader.u32(20);
+				if (toolCount > Math.floor((body.byteLength - 24) / 8)) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_BUILD_VERSION tool records exceed cmdsize`));
+				const platform = reader.u32(8);
+				slice.platforms.push(platform);
+				return;
+			}
+			const versionMin = classifyMachoVersionMinCommand(command, body.byteLength);
+			if (versionMin !== null) {
+				if (versionMin.kind !== "exact") throw new MachoReadError(machoFailure.malformed(versionMin.kind === "truncated" ? `load command ${index} is too short for a version-min command` : `load command ${index} is too long for a version-min command`));
+				slice.platforms.push(legacyMachoPlatform(versionMin.platform, slice.cpu_type));
+				return;
+			}
+			if (command === LC.LAZY_LOAD_DYLIB_INFO) return decodeLazyLoadDylibInfoCommand(body, index);
+			const name = machoDependencyCommand(command);
+			if (name !== null) return {
+				kind: "parsed",
+				value: decodeDependency(name, command, body, index)
+			};
+			return undefined;
+		};
+		decodeLazyLoadDylibInfoCommand = (body, index) => {
+			const data = readMachoLinkeditDataCommand(LC.LAZY_LOAD_DYLIB_INFO, body, true);
+			if (data === null) throw new MachoReadError(machoFailure.malformed(`load command ${index} is too short for LC_LAZY_LOAD_DYLIB_INFO`));
+			const { dataOffset, dataSize } = data;
+			if (dataSize < LAZY_INFO_HEADER_BYTES) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO payload is shorter than its 24-byte header`));
+			if (dataSize > 16777216) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO payload occupies ${dataSize} bytes, above the ${MAX_LOAD_COMMAND_BYTES}-byte limit`));
+			return {
+				kind: "lazy-info",
+				index,
+				dataOffset,
+				dataSize
+			};
+		};
+		readLazyPayloadBytes = async (readAt, fileOffset, size, index, work) => {
+			const covered = containedPayload(work.reads, fileOffset, size);
+			if (covered !== undefined) return covered;
+			work.payloadBytes += size;
+			if (work.payloadBytes > 16777216) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO payloads occupy ${work.payloadBytes} bytes, above the ${MAX_LOAD_COMMAND_BYTES}-byte aggregate limit`));
+			const payload = await readExact(readAt, fileOffset, size, `load command ${index} LC_LAZY_LOAD_DYLIB_INFO payload`);
+			work.reads.push({
+				fileOffset,
+				bytes: payload
+			});
+			return payload;
+		};
+		readLazyLoadDylibInfo = async (readAt, base, length, command, maxVmOffset, work) => {
+			if (command.dataOffset > length || command.dataSize > length - command.dataOffset) throw new MachoReadError(machoFailure.malformed(`load command ${command.index} LC_LAZY_LOAD_DYLIB_INFO payload extends beyond the Mach-O slice`));
+			const fileOffset = base + command.dataOffset;
+			if (!Number.isSafeInteger(fileOffset)) throw new MachoReadError(machoFailure.malformed(`load command ${command.index} LC_LAZY_LOAD_DYLIB_INFO payload offset is not a safe integer`));
+			const payload = await readLazyPayloadBytes(readAt, fileOffset, command.dataSize, command.index, work);
+			return decodeLazyLoadDylibInfoPayload(payload, command.index, fileOffset, maxVmOffset, work);
+		};
+		decodeLazyLoadDylibInfoPayload = (payload, index, fileOffset, maxVmOffset, work) => {
+			const reader = machoWordReader(payload, true);
+			const pathOffset = reader.u32(0);
+			const flagImageOffset = reader.u32(4);
+			const flags = reader.u16(8);
+			const chainStartImageOffset = reader.u32(12);
+			const symbolCount = reader.u32(16);
+			const symbolArrayOffset = reader.u32(20);
+			if (BigInt(flagImageOffset) > maxVmOffset) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO flag image offset 0x${flagImageOffset.toString(16)} is beyond the slice VM range 0x${maxVmOffset.toString(16)}`));
+			if (BigInt(chainStartImageOffset) > maxVmOffset) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO chain start image offset 0x${chainStartImageOffset.toString(16)} is beyond the slice VM range 0x${maxVmOffset.toString(16)}`));
+			if ((flags & ~LAZY_INFO_MAY_BE_MISSING) !== 0) throw new MachoReadError(machoFailure.unsupported(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO flags 0x${flags.toString(16)} include unrecognized bits`));
+			if (symbolArrayOffset > payload.byteLength || symbolCount > (payload.byteLength - symbolArrayOffset) / 4) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO symbol table extends beyond the payload`));
+			const installName = payloadString(payload, pathOffset, fileOffset, index, "load path", work, true);
+			const symbolReferences = work.symbolReferences + symbolCount;
+			if (symbolReferences > MAX_LAZY_INFO_SYMBOL_REFERENCES) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO symbol validation exceeds the ${MAX_LAZY_INFO_SYMBOL_REFERENCES}-reference limit`));
+			work.symbolReferences = symbolReferences;
+			for (let symbol = 0; symbol < symbolCount; symbol += 1) {
+				const offset = reader.u32(symbolArrayOffset + symbol * 4);
+				payloadString(payload, offset, fileOffset, index, `symbol ${symbol}`, work, false);
+			}
+			return {
+				command: "LC_LAZY_LOAD_DYLIB_INFO",
+				encoding: "lazy_load_dylib_info",
+				install_name: installName,
+				weak: (flags & LAZY_INFO_MAY_BE_MISSING) !== 0,
+				upward: false,
+				reexport: false,
+				delayed_init: false,
+				current_version: null,
+				compatibility_version: null
+			};
+		};
+		chargeLazyString = (work, examined) => {
+			const occupied = work.stringBytes + examined;
+			if (occupied > 16777216) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO string validation occupies ${occupied} bytes, above the ${MAX_LOAD_COMMAND_BYTES}-byte limit`));
+			work.stringBytes = occupied;
+		};
+		payloadString = (payload, offset, fileOffset, index, label, work, excludeFinalByte) => {
+			if (offset < LAZY_INFO_HEADER_BYTES) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} offset ${offset} is inside the payload header`));
+			if (offset >= payload.byteLength) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} offset ${offset} is outside the payload`));
+			const absolute = Number.isSafeInteger(fileOffset + offset) ? fileOffset + offset : undefined;
+			const cached = absolute === undefined ? undefined : work.strings.get(absolute);
+			const terminatorLimit = excludeFinalByte ? payload.byteLength - 1 : payload.byteLength;
+			if (cached !== undefined && absolute !== undefined) {
+				const end = cached.end - fileOffset;
+				if (end < offset || end >= terminatorLimit) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} is unterminated`));
+				chargeLazyString(work, cached.end - absolute + 1);
+				return cached.text;
+			}
+			if (offset >= terminatorLimit) throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} is unterminated`));
+			const remaining = MAX_LOAD_COMMAND_BYTES - work.stringBytes;
+			const windowEnd = Math.min(terminatorLimit, offset + remaining);
+			const end = payload.subarray(0, windowEnd).indexOf(0, offset);
+			if (end < 0) {
+				if (windowEnd < terminatorLimit) throw new MachoReadError(machoFailure.unsupported(`LC_LAZY_LOAD_DYLIB_INFO string validation occupies ${work.stringBytes + (windowEnd - offset) + 1} bytes, above the ${MAX_LOAD_COMMAND_BYTES}-byte limit`));
+				throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} is unterminated`));
+			}
+			chargeLazyString(work, end - offset + 1);
+			let text;
+			try {
+				text = decodeStrictUtf8(payload.subarray(offset, end), "preserve");
+			} catch {
+				throw new MachoReadError(machoFailure.malformed(`load command ${index} LC_LAZY_LOAD_DYLIB_INFO ${label} is not UTF-8`));
+			}
+			if (absolute !== undefined && Number.isSafeInteger(fileOffset + end)) work.strings.set(absolute, {
+				text,
+				end: fileOffset + end
+			});
+			return text;
+		};
+		decodeDependency = (command, code, body, index) => {
+			const parsed = readMachoDylibCommandFacts(body, code, true);
+			if (!parsed.ok) {
+				if (parsed.error._tag === "InvalidMachoDylibCommand") throw new MachoReadError(machoFailure.malformed(`load command ${index} is too short for a dylib command`));
+				return throwCommandStringIssue(parsed.error, index);
+			}
+			const facts = parsed.value;
+			const flags = facts.flags ?? 0;
+			return {
+				command,
+				encoding: facts.encoding,
+				install_name: decodeCommandString(facts.nameBytes, index),
+				weak: command === "LC_LOAD_WEAK_DYLIB" || (flags & DYLIB_USE_WEAK_LINK) !== 0,
+				upward: command === "LC_LOAD_UPWARD_DYLIB" || (flags & DYLIB_USE_UPWARD) !== 0,
+				reexport: command === "LC_REEXPORT_DYLIB" || (flags & DYLIB_USE_REEXPORT) !== 0,
+				delayed_init: (flags & DYLIB_USE_DELAYED_INIT) !== 0,
+				current_version: version(facts.currentVersion),
+				compatibility_version: version(facts.compatibilityVersion)
+			};
+		};
+		commandString = (body, minimumOffset, index) => {
+			const parsed = readMachoCommandStringBytes(body, minimumOffset, true);
+			if (!parsed.ok) return throwCommandStringIssue(parsed.error, index);
+			return decodeCommandString(parsed.value.bytes, index);
+		};
+		throwCommandStringIssue = (failure, index) => {
+			const reason = failure.reason === "truncated-offset" ? `load command ${index} is too short to hold a string offset` : failure.reason === "invalid-offset" ? `load command ${index} has string offset ${failure.offset} outside the command` : `load command ${index} has an unterminated string`;
+			throw new MachoReadError(machoFailure.malformed(reason));
+		};
+		decodeCommandString = (bytes, index) => {
+			try {
+				return decodeStrictUtf8(bytes, "preserve");
+			} catch {
+				throw new MachoReadError(machoFailure.malformed(`load command ${index} has a string that is not UTF-8`));
+			}
+		};
+		readExact = async (readAt, offset, length, label) => {
+			const bytes = await readAt(offset, length);
+			if (bytes.byteLength < length) throw new MachoReadError(machoFailure.changed(`${label} read came up short of the measured slice`, { offset }));
+			return bytes;
+		};
+		fileTypeName = (fileType) => fileType === 2 ? "execute" : fileType === 6 ? "dylib" : fileType === 8 ? "bundle" : "other";
+		version = (value) => `${value >>> 16}.${value >>> 8 & 255}.${value & 255}`;
+	})))();
+}
+
+export { readSliceCommandTable as a, readMachoImage as i, init_machoLoadCommandReader as n, readMachoContainer as r, frameLoadCommands as t };

@@ -1,0 +1,12 @@
+import { apktoolRequestSchema, } from "../domain/apktool/apktoolResourceAnalysis.js";
+import { flutterRequestSchema, } from "../domain/flutter/flutterBuildAnalysis.js";
+import { jebRequestSchema, } from "../domain/jeb/jebAnalysis.js";
+import { pcapRequestSchema, } from "../domain/pcap/pcapAnalysis.js";
+import { createPcapEvidence } from "../domain/pcap/pcapEvidence.js";
+import { uefiRequestSchema, } from "../domain/uefi/uefiFirmwareAnalysis.js";
+import { ProviderOperationService } from "./ProviderOperationExecution.js";
+export const createApktoolResourceAnalysisService = (provider) => new ProviderOperationService(provider, apktoolRequestSchema, "observed");
+export const createFlutterBuildAnalysisService = (provider) => new ProviderOperationService(provider, flutterRequestSchema, "observed");
+export const createJebAnalysisService = (provider) => new ProviderOperationService(provider, jebRequestSchema, (operation) => operation === "decompile_jeb_item" ? "derived" : "observed");
+export const createUefiAnalysisService = (provider) => new ProviderOperationService(provider, uefiRequestSchema, "observed");
+export const createPcapAnalysisService = (provider) => new ProviderOperationService(provider, pcapRequestSchema, "observed", createPcapEvidence);

@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "rea": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/node_modules/.bin/rea",
+      "args": ["mcp"]
+    }
+  }
+}
