@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+.next/
+.vite/
+
+# Test output
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Raw recordings (large; keep curated captures only)
+**/evidence/raw/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
